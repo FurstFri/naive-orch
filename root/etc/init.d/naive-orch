@@ -142,6 +142,11 @@ start_wrapper() {
 	procd_close_instance
 
 	no_log "UoT wrapper: 1 sing-box for $WRAP_N node(s), udp_timeout=$g_uot_udp_timeout${g_uot_gogc:+ GOGC=$g_uot_gogc}"
+
+	# sing-box < 1.13 leaks SOCKS UDP associations; podkop must use UoT to us
+	local off
+	off="$(no_podkop_uot_off | tr '\n' ' ')" &&
+		no_log "WARNING: podkop section(s) ${off}use SOCKS UDP ASSOCIATE to the wrapper (leaks memory on sing-box < 1.13); enable 'UDP over TCP' there (uci enable_udp_over_tcp=1)"
 }
 
 start_service() {

@@ -134,7 +134,17 @@ const out = Object.fromEntries(j.outbounds.map(o => [o.tag, o]));
 if (out["uot-de1"].detour !== "naive-de1" || out["uot-de1"].server !== "de1.example.com")
   throw new Error("uot outbound must detour through its own naive");
 if (out["naive-de2"].server_port !== 2101) throw new Error("naive outbound port");
-const r = j.route.rules;
+// idle timeout must be a route-options rule (sing-box 1.12 ignores the inbound
+// field for SOCKS associations); options first, last match wins, so the
+// per-node value comes before the well-known-port overrides.
+const opt = j.route.rules.filter(x => x.action === "route-options");
+if (opt.length !== 4 || opt[0].inbound[0] !== "in-de1" || opt[0].udp_timeout !== "1m" ||
+    opt[1].inbound[0] !== "in-de2" || opt[1].udp_timeout !== "30s" ||
+    opt[2].udp_timeout !== "10s" || opt[2].port.join() !== "53,123,3478" ||
+    opt[3].port !== 443 || opt[3].udp_timeout !== "30s" ||
+    j.route.rules.findIndex(x => x.action === "route") < 4)
+  throw new Error("route-options rules: " + JSON.stringify(opt));
+const r = j.route.rules.filter(x => x.action === "route");
 if (r.length !== 4 || r[0].network !== "udp" || r[0].outbound !== "uot-de1" ||
     r[1].inbound[0] !== "in-de1" || r[1].outbound !== "naive-de1" || r[3].outbound !== "naive-de2")
   throw new Error("route rules: " + JSON.stringify(r));

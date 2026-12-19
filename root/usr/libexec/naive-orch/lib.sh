@@ -89,13 +89,24 @@ no_render_node() {
 #
 # udp_timeout: how long an idle UDP session (and with it the UoT TCP connection
 # through naive, plus the relay buffers inside naive) is kept. Live flows refresh
-# the timer. Sessions whose SOCKS client closed the association are torn down
-# regardless of this value (measured: fds back to baseline within a minute at
-# both 30s and 5m), so it only matters for clients that keep associations open.
+# the timer. It MUST be a route-options rule: sing-box 1.12 ignores the inbound
+# udp_timeout field for SOCKS UDP ASSOCIATE (no NAT there), and its connection
+# manager arms an idle timer only for ports 53/123/3478 (10s) and 443 (30s).
+# Every other UDP session lived until its far end failed, i.e. forever
+# (lab, 1.12.17: 0 of 50 idle sessions freed in 8 min; with this rule all freed
+# at the timeout). Those well-known ports keep sing-box's own short timeouts.
+#
+# The inbound field is kept too: sing-box >= 1.13 uses it on SOCKS associations.
+#
+# SOCKS UDP ASSOCIATE itself leaks in sing-box < 1.13 (sing < 0.8): a server-side
+# association that never receives its first datagram waits forever, and nothing
+# watches the control TCP connection. A client that uses UoT instead (podkop:
+# "UDP over TCP" in the section, uci enable_udp_over_tcp=1) never creates
+# associations here; see no_podkop_uot_off.
 #
 # Usage: no_wrapper_reset; no_wrapper_add ... once per node; no_wrapper_write <file>
 no_wrapper_reset() {
-	WRAP_IN=""; WRAP_OUT=""; WRAP_RULES=""; WRAP_FINAL=""; WRAP_N=0
+	WRAP_IN=""; WRAP_OUT=""; WRAP_OPTS=""; WRAP_RULES=""; WRAP_FINAL=""; WRAP_N=0
 }
 
 # args: id bind public_port naive_port de_host uot_port [udp_timeout]
@@ -109,6 +120,7 @@ no_wrapper_add() {
     { \"type\": \"socks\", \"tag\": \"uot-$id\",
       \"server\": \"$de_host\", \"server_port\": $uot_port,
       \"udp_over_tcp\": { \"enabled\": true, \"version\": 2 }, \"detour\": \"naive-$id\" }"
+	WRAP_OPTS="$WRAP_OPTS$sep    { \"inbound\": [ \"in-$id\" ], \"network\": \"udp\", \"action\": \"route-options\", \"udp_timeout\": \"$udp_timeout\" }"
 	WRAP_RULES="$WRAP_RULES$sep    { \"inbound\": [ \"in-$id\" ], \"network\": \"udp\", \"action\": \"route\", \"outbound\": \"uot-$id\" },
     { \"inbound\": [ \"in-$id\" ], \"action\": \"route\", \"outbound\": \"naive-$id\" }"
 	[ -n "$WRAP_FINAL" ] || WRAP_FINAL="naive-$id"
@@ -130,6 +142,9 @@ $WRAP_OUT
   ],
   "route": {
     "rules": [
+$WRAP_OPTS,
+    { "network": "udp", "port": [ 53, 123, 3478 ], "action": "route-options", "udp_timeout": "10s" },
+    { "network": "udp", "port": 443, "action": "route-options", "udp_timeout": "30s" },
 $WRAP_RULES
     ],
     "final": "$WRAP_FINAL"
@@ -214,6 +229,26 @@ no_singbox_nofile_low() {
 		''|unlimited|*[!0-9]*) return 1 ;;
 	esac
 	[ "$lim" -lt "$NO_NOFILE" ]
+}
+
+# podkop sections that point at a wrapper port (127.0.0.1:<listen_port> from
+# uot.json) but send UDP as SOCKS UDP ASSOCIATE (enable_udp_over_tcp != 1).
+# Prints one section name per line; returns 1 when there is none.
+no_podkop_uot_off() {
+	local ports p s found=1
+	[ -f "$NO_WRAP" ] || return 1
+	ports="$(sed -n 's/.*"listen_port": *\([0-9][0-9]*\).*/\1/p' "$NO_WRAP")"
+	[ -n "$ports" ] || return 1
+	for s in $(uci -q show podkop | sed -n 's/^podkop\.\([^.=]*\)=.*/\1/p'); do
+		[ "$(uci -q get "podkop.$s.connection_type")" = "proxy" ] || continue
+		[ "$(uci -q get "podkop.$s.enable_udp_over_tcp")" = "1" ] && continue
+		for p in $ports; do
+			if uci -q show "podkop.$s" | grep -Eq "socks5?://([^@ ]*@)?(127\.0\.0\.1|localhost):$p([^0-9]|\$)"; then
+				echo "$s"; found=0; break
+			fi
+		done
+	done
+	return $found
 }
 
 # extract the host from a naive proxy URL (https://user:pass@host:port -> host)

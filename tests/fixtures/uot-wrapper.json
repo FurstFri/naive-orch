@@ -16,6 +16,10 @@
   ],
   "route": {
     "rules": [
+      { "inbound": [ "in-de1" ], "network": "udp", "action": "route-options", "udp_timeout": "1m" },
+      { "inbound": [ "in-de2" ], "network": "udp", "action": "route-options", "udp_timeout": "1m" },
+      { "network": "udp", "port": [ 53, 123, 3478 ], "action": "route-options", "udp_timeout": "10s" },
+      { "network": "udp", "port": 443, "action": "route-options", "udp_timeout": "30s" },
       { "inbound": [ "in-de1" ], "network": "udp", "action": "route", "outbound": "uot-de1" },
       { "inbound": [ "in-de1" ], "action": "route", "outbound": "naive-de1" },
       { "inbound": [ "in-de2" ], "network": "udp", "action": "route", "outbound": "uot-de2" },

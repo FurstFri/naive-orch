@@ -47,6 +47,16 @@ if no_singbox_nofile_low; then
 	echo "  Apply the patched limit: /etc/init.d/sing-box restart"
 fi
 
+uot_off="$(no_podkop_uot_off | tr '\n' ' ')"
+if [ -n "$uot_off" ]; then
+	echo ""
+	echo "WARNING: podkop section(s) $uot_off send UDP to the UoT wrapper as SOCKS UDP ASSOCIATE."
+	echo "  sing-box < 1.13 leaks such associations (fds + memory grow until OOM)."
+	echo "  Enable 'UDP over TCP' in those podkop sections:"
+	for s in $uot_off; do echo "    uci set podkop.$s.enable_udp_over_tcp=1"; done
+	echo "    uci commit podkop && /etc/init.d/podkop restart"
+fi
+
 if [ -f "$NO_SERVERS" ] && [ -s "$NO_SERVERS" ]; then
 	echo ""
 	echo "Upstream servers (add to Podkop direct / direct-DNS to avoid loops):"
